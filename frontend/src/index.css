@@ -1,0 +1,77 @@
+@import url('https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", sans-serif;
+  --font-display: "Public Sans", sans-serif;
+
+  --color-primary: #00677f;
+  --color-primary-container: #00d1ff;
+  --color-on-primary: #ffffff;
+  --color-on-primary-container: #00566a;
+  
+  --color-background: #f9f9f9;
+  --color-surface: #f9f9f9;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f3f3f3;
+  --color-surface-container-high: #e8e8e8;
+  --color-surface-container-highest: #e2e2e2;
+  
+  --color-on-surface: #1a1c1c;
+  --color-on-surface-variant: #3c494e;
+  --color-outline: #6c797f;
+  --color-outline-variant: #bbc9cf;
+  
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+  
+  --color-tertiary: #805600;
+  --color-tertiary-container: #ffb10f;
+  --color-on-tertiary-container: #6b4700;
+  --color-tertiary-fixed-dim: #ffba43;
+  --color-tertiary-fixed: #ffddaf;
+  
+  --color-secondary: #5a5f62;
+  --color-secondary-container: #dce0e4;
+  --color-on-secondary-container: #5e6367;
+  --color-secondary-fixed: #dfe3e7;
+}
+
+@layer utilities {
+  .glass-panel {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.02);
+  }
+  
+  .glass-popover {
+    background: rgba(255, 255, 255, 0.7);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(0, 209, 255, 0.2);
+  }
+
+  .glow-cyan {
+    filter: drop-shadow(0 0 4px rgba(0, 209, 255, 0.3));
+  }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #dfe3e7;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #bbc9cf;
+}
+

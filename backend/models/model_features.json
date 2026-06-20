@@ -1,0 +1,14 @@
+[
+  "event_type",
+  "event_cause",
+  "latitude",
+  "longitude",
+  "corridor",
+  "police_station",
+  "priority",
+  "event_hour_ist",
+  "event_day_of_week_ist",
+  "event_month_ist",
+  "is_weekend_ist",
+  "is_peak_hour_ist"
+]

@@ -1,0 +1,6 @@
+{
+  "name": "AstraFlow AI",
+  "description": "An advanced, high-fidelity AI-powered command center dashboard for monitoring network operations, water logging incidents, and running event parameter simulations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
