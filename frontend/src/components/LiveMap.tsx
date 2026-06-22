@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  CircleMarker,
+  MapContainer,
+  TileLayer,
+  Tooltip,
+  useMap,
+} from 'react-leaflet';
 import {
   Activity,
   Clock,
@@ -7,7 +14,6 @@ import {
   MapPin,
   Send,
   ShieldAlert,
-  TrafficCone,
 } from 'lucide-react';
 
 import AsyncPanel from './AsyncPanel';
@@ -29,6 +35,30 @@ interface LiveMapProps {
 }
 
 const titleCase = (value: string) => value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+interface MapViewportProps {
+  events: EventRecord[];
+  activeEvent: EventRecord;
+}
+
+function MapViewport({ events, activeEvent }: MapViewportProps) {
+  const map = useMap();
+
+  useEffect(() => {
+    const bounds = events.map((event) => [event.latitude, event.longitude] as [number, number]);
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 15);
+      return;
+    }
+    map.fitBounds(bounds, { padding: [32, 32], maxZoom: 14 });
+  }, [events, map]);
+
+  useEffect(() => {
+    map.panTo([activeEvent.latitude, activeEvent.longitude], { animate: true });
+  }, [activeEvent, map]);
+
+  return null;
+}
 
 export default function LiveMap({
   events,
@@ -59,16 +89,6 @@ export default function LiveMap({
   }, [mapEvents, selectedEventId]);
 
   const activeEvent = mapEvents.find((event) => event.id === selectedEventId) ?? mapEvents[0];
-  const bounds = useMemo(() => {
-    const latitudes = mapEvents.map((event) => event.latitude);
-    const longitudes = mapEvents.map((event) => event.longitude);
-    return {
-      minLat: Math.min(...latitudes, 12.7),
-      maxLat: Math.max(...latitudes, 13.2),
-      minLng: Math.min(...longitudes, 77.3),
-      maxLng: Math.max(...longitudes, 77.9),
-    };
-  }, [mapEvents]);
 
   if (loading || error) {
     return <AsyncPanel loading={loading} error={error} onRetry={onRetry} label="event map" />;
@@ -76,15 +96,6 @@ export default function LiveMap({
   if (!activeEvent) {
     return <AsyncPanel loading={false} error="No valid event coordinates found for the selected filters." onRetry={onRetry} label="event map" />;
   }
-
-  const markerPosition = (event: EventRecord) => {
-    const latRange = Math.max(bounds.maxLat - bounds.minLat, 0.001);
-    const lngRange = Math.max(bounds.maxLng - bounds.minLng, 0.001);
-    return {
-      top: `${10 + (1 - (event.latitude - bounds.minLat) / latRange) * 76}%`,
-      left: `${10 + ((event.longitude - bounds.minLng) / lngRange) * 78}%`,
-    };
-  };
 
   const handleDispatch = () => {
     setIsDispatched(true);
@@ -95,31 +106,73 @@ export default function LiveMap({
   return (
     <div className="flex flex-col lg:flex-row h-[calc(100vh-10rem)] border border-outline-variant bg-surface overflow-hidden relative select-none">
       <div className="flex-1 relative bg-surface-container-low overflow-hidden h-96 lg:h-full">
-        <div
-          className="absolute inset-0 bg-cover bg-center opacity-90 transition-all duration-300 transform scale-102"
-          style={{
-            backgroundImage: "url('https://lh3.googleusercontent.com/aida-public/AB6AXuCHD0zMhsrm9p6mGlgqnQvcHHtzmWqjdGzsLoEm2R7JFjGXSj5dA3VU0XfpsBkpY1dk8wEDj3HzV4FT4UYWpJL84b0cr9bhZcG3b-l2AwWrVtzW-Ad0ihFXSfg8tTrDc3vTsf924r8EdGWlCCKWjIufibNv7Xp0sdlW2xg1sj8n74NikS0Z85tpZmieJnU55_CgAehIrmIgwex4w_5jYk27L_38CiiKU0-wf31_WeD8ADzyNl7mXkR0DB5uZfDUk5DNWDj2Afv7y0E')",
-            filter: mapLayer === 'Road Closures' ? 'hue-rotate(315deg) saturate(1.2)' : 'none',
-          }}
-        />
+        <MapContainer
+          center={[12.9716, 77.5946]}
+          zoom={11}
+          preferCanvas
+          className="absolute inset-0 z-0 h-full w-full"
+        >
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          <MapViewport events={mapEvents} activeEvent={activeEvent} />
+          {mapEvents.map((event) => {
+            const selected = event.id === activeEvent.id;
+            const isDemo = event.source === 'demo_simulator';
+            const isCritical = mapLayer === 'Road Closures'
+              ? event.requires_road_closure
+              : event.severity_label === 'High';
+            const color = isDemo
+              ? '#00677a'
+              : isCritical
+                ? '#ba1a1a'
+                : event.severity_label === 'Medium'
+                  ? '#e98200'
+                  : '#00677a';
 
-        <div className="absolute top-4 left-4 right-4 z-30 flex flex-wrap gap-2">
+            return (
+              <CircleMarker
+                key={event.id}
+                center={[event.latitude, event.longitude]}
+                radius={selected ? 9 : isCritical ? 6 : 5}
+                pathOptions={{
+                  color: selected ? '#ffffff' : color,
+                  fillColor: color,
+                  fillOpacity: selected ? 1 : 0.82,
+                  opacity: 1,
+                  weight: selected ? 3 : 1,
+                }}
+                eventHandlers={{ click: () => setSelectedEventId(event.id) }}
+              >
+                <Tooltip direction="top" offset={[0, -7]} opacity={0.96}>
+                  <div className="font-sans text-xs">
+                    <strong>{isDemo ? 'Demo Event - ' : ''}{titleCase(event.event_cause)}</strong>
+                    <br />{event.corridor}
+                  </div>
+                </Tooltip>
+              </CircleMarker>
+            );
+          })}
+        </MapContainer>
+
+        <div className="absolute top-4 left-14 right-4 z-[1000] flex flex-wrap gap-2 pointer-events-none">
           <div className="glass-panel px-3 py-1.5 rounded-sm flex items-center gap-2 text-xs font-semibold shadow-md">
             <Layers className="w-3.5 h-3.5 text-primary" />
-            <select value={mapLayer} onChange={(event) => setMapLayer(event.target.value as typeof mapLayer)} className="bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
+            <select value={mapLayer} onChange={(event) => setMapLayer(event.target.value as typeof mapLayer)} className="pointer-events-auto bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
               <option value="Event Severity">Event Severity</option>
               <option value="Road Closures">Road Closures</option>
             </select>
           </div>
           <label className="glass-panel px-3 py-1.5 rounded-sm flex items-center gap-2 text-xs font-semibold shadow-md">
             <span className="text-[9px] uppercase tracking-wider text-on-surface-variant">Events</span>
-            <select value={limit} onChange={(event) => onLimitChange(Number(event.target.value))} className="bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
+            <select value={limit} onChange={(event) => onLimitChange(Number(event.target.value))} className="pointer-events-auto bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
               {[100, 500, 1000, 2000].map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
           <label className="glass-panel px-3 py-1.5 rounded-sm flex items-center gap-2 text-xs font-semibold shadow-md">
             <span className="text-[9px] uppercase tracking-wider text-on-surface-variant">Severity</span>
-            <select value={severity} onChange={(event) => onSeverityChange(event.target.value)} className="bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
+            <select value={severity} onChange={(event) => onSeverityChange(event.target.value)} className="pointer-events-auto bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
               <option value="">All</option>
               <option value="Low">Low</option>
               <option value="Medium">Medium</option>
@@ -128,7 +181,7 @@ export default function LiveMap({
           </label>
           <label className="glass-panel px-3 py-1.5 rounded-sm flex items-center gap-2 text-xs font-semibold shadow-md">
             <span className="text-[9px] uppercase tracking-wider text-on-surface-variant">Type</span>
-            <select value={eventType} onChange={(event) => onEventTypeChange(event.target.value)} className="bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
+            <select value={eventType} onChange={(event) => onEventTypeChange(event.target.value)} className="pointer-events-auto bg-transparent border-none text-xs font-sans text-on-surface outline-none font-bold">
               <option value="">All</option>
               <option value="Planned">Planned</option>
               <option value="Unplanned">Unplanned</option>
@@ -136,30 +189,7 @@ export default function LiveMap({
           </label>
         </div>
 
-        {mapEvents.map((event) => {
-          const selected = event.id === activeEvent.id;
-          const isDemo = event.source === 'demo_simulator';
-          const isCritical = mapLayer === 'Road Closures' ? event.requires_road_closure : event.severity_label === 'High';
-          return (
-            <button
-              key={event.id}
-              title={`${isDemo ? 'Demo Event - ' : ''}${titleCase(event.event_cause)} - ${event.corridor}`}
-              onClick={() => setSelectedEventId(event.id)}
-              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group z-20"
-              style={markerPosition(event)}
-            >
-              <span className="relative">
-                {isCritical && selected && <span className="absolute inset-0 rounded-full bg-error animate-ping opacity-25 scale-150" />}
-                <span className={`w-4.5 h-4.5 rounded-full border-2 shadow-sm flex items-center justify-center transition-transform ${selected ? 'scale-125' : 'group-hover:scale-110'} ${isDemo ? 'bg-primary-container border-on-primary-container' : isCritical ? 'bg-error border-white' : event.severity_label === 'Medium' ? 'bg-tertiary-container border-white' : 'bg-primary border-white'}`}>
-                  {event.requires_road_closure ? <TrafficCone className="w-2.5 h-2.5 text-white" /> : <MapPin className="w-2.5 h-2.5 text-white" />}
-                </span>
-              </span>
-              {selected && <span className="mt-1 glass-panel px-2.5 py-0.5 rounded-sm text-[9px] uppercase tracking-wider font-bold shadow-sm max-w-36 truncate">{isDemo ? 'Demo Event - ' : ''}{event.corridor}</span>}
-            </button>
-          );
-        })}
-
-        <div className="absolute bottom-4 left-4 bg-surface-container-lowest/85 backdrop-blur-xs p-3 rounded-sm border border-outline-variant max-w-xs text-[11px] text-on-surface-variant font-medium font-mono">
+        <div className="absolute bottom-6 left-4 z-[1000] bg-surface-container-lowest/90 backdrop-blur-xs p-3 rounded-sm border border-outline-variant max-w-xs text-[11px] text-on-surface-variant font-medium font-mono pointer-events-none">
           <span className="font-bold text-primary block mb-1">EVENT MAP</span>
           <span className="block">Showing {historicalEventCount.toLocaleString()} of {(metadata?.total_available ?? historicalEventCount).toLocaleString()} historical events.</span>
           {demoEventCount > 0 && <span className="block mt-1 text-primary font-bold">{demoEventCount.toLocaleString()} local Demo Event{demoEventCount === 1 ? '' : 's'} also shown.</span>}
