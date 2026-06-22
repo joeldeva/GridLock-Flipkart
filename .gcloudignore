@@ -1,0 +1,14 @@
+.gcloudignore
+.git/
+.github/
+.gcloud-config/
+.firebase/
+.venv/
+**/__pycache__/
+**/*.py[cod]
+frontend/
+data/
+backend/reports/
+backend/scripts/
+README.md
+*.log

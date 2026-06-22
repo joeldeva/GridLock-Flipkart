@@ -4,3 +4,10 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.firebase/
+.gcloud-config/
+firebase-debug.log
+.backend-local*.log
+.frontend-local*.log
+backend/reports/demo_events.jsonl
+backend/reports/prediction_requests.jsonl

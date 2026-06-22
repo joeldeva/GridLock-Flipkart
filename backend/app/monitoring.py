@@ -9,6 +9,8 @@ from threading import Lock
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from backend.app.cloud_storage import firestore_client, uses_firestore
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LOG_PATH = PROJECT_ROOT / "backend" / "reports" / "prediction_requests.jsonl"
@@ -33,14 +35,23 @@ def log_prediction_request(
         "model_version": MODEL_VERSION,
         "error": error,
     }
+    if uses_firestore():
+        firestore_client().collection("prediction_requests").add(record)
+        return
+
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _LOCK, LOG_PATH.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, ensure_ascii=True) + "\n")
 
 
 def monitoring_summary() -> dict[str, Any]:
-    records = []
-    if LOG_PATH.is_file():
+    records: list[dict[str, Any]] = []
+    if uses_firestore():
+        query = firestore_client().collection("prediction_requests").order_by(
+            "timestamp_ist"
+        )
+        records = [document.to_dict() for document in query.stream()]
+    elif LOG_PATH.is_file():
         for line in LOG_PATH.read_text(encoding="utf-8").splitlines():
             try:
                 records.append(json.loads(line))

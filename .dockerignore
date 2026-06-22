@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+frontend
+data
+backend/reports/demo_events.jsonl
+backend/reports/prediction_requests.jsonl
+*.log

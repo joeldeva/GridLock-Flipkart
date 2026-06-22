@@ -29,7 +29,7 @@ Official model version: `logistic-regression-chronological-v1.0`.
 
 ## Historical Dashboard and Simulator
 
-The historical dashboard visualizes the cleaned 8,173-record dataset. The predictive simulator is a separate decision-support component that evaluates user-entered scenarios. Simulator records saved with **Save to Demo Dashboard** are labeled `demo_simulator` and persisted locally in `backend/reports/demo_events.jsonl` for presentation only; they are not government records and do not alter the training dataset.
+The historical dashboard visualizes the cleaned 8,173-record dataset. The predictive simulator is a separate decision-support component that evaluates user-entered scenarios. Simulator records saved with **Save to Demo Dashboard** are labeled `demo_simulator` and stored in Firestore in production or `backend/reports/demo_events.jsonl` locally; they are not government records and do not alter the training dataset.
 
 The MVP does not learn or retrain from incoming events. Predictions remain fixed until an explicit offline model-training run. Traffic officers remain responsible for verifying context and making final traffic-control decisions.
 
@@ -70,6 +70,32 @@ npm run dev
 ```
 
 Frontend: `http://127.0.0.1:3000`
+
+## Production Deployment
+
+Production uses Firebase Hosting for the Vite SPA, Cloud Run for FastAPI, and Firestore for durable demo-event and monitoring storage.
+
+- Live dashboard: `https://astraflow-gridlock-2026.web.app`
+- Production API: `https://astraflow-api-901329046231.asia-south1.run.app`
+- API documentation: `https://astraflow-api-901329046231.asia-south1.run.app/docs`
+
+The Cloud Run container is defined by `Dockerfile` and enables Firestore with `ASTRAFLOW_STORAGE_BACKEND=firestore`. Local development continues to use JSONL files by default.
+
+Deploy the backend from the repository root:
+
+```powershell
+gcloud run deploy astraflow-api --source . --region asia-south1 --allow-unauthenticated --set-env-vars ASTRAFLOW_STORAGE_BACKEND=firestore --memory 1Gi --cpu 1 --concurrency 20 --project astraflow-gridlock-2026
+```
+
+Build and deploy the frontend with the resulting Cloud Run URL:
+
+```powershell
+$env:VITE_API_BASE_URL="https://astraflow-api-901329046231.asia-south1.run.app"
+Set-Location frontend
+npm run build
+Set-Location ..
+firebase deploy --only hosting --project astraflow-gridlock-2026
+```
 
 ## API Endpoints
 

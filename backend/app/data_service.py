@@ -9,6 +9,8 @@ from typing import Any
 
 import pandas as pd
 
+from backend.app.cloud_storage import firestore_client, uses_firestore
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET_PATH = PROJECT_ROOT / "backend" / "models" / "clean_events.csv"
@@ -267,12 +269,28 @@ class EventDataService:
         return self._record(next(matches.itertuples(index=False)))
 
     def save_demo_event(self, event: dict[str, Any]) -> None:
+        if uses_firestore():
+            try:
+                firestore_client().collection("demo_events").document(event["id"]).set(event)
+                return
+            except Exception as error:
+                raise DataServiceError(f"unable to persist demo event: {error}") from error
+
         self.demo_events_path.parent.mkdir(parents=True, exist_ok=True)
         serialized = json.dumps(event, ensure_ascii=True, separators=(",", ":"))
         with self._demo_lock, self.demo_events_path.open("a", encoding="utf-8") as file:
             file.write(serialized + "\n")
 
     def demo_events(self) -> list[dict[str, Any]]:
+        if uses_firestore():
+            try:
+                query = firestore_client().collection("demo_events").order_by(
+                    "start_datetime", direction="DESCENDING"
+                )
+                return [document.to_dict() for document in query.stream()]
+            except Exception as error:
+                raise DataServiceError(f"unable to read demo events: {error}") from error
+
         if not self.demo_events_path.is_file():
             return []
         events: list[dict[str, Any]] = []
@@ -294,6 +312,15 @@ class EventDataService:
         return list(reversed(events))
 
     def clear_demo_events(self) -> int:
+        if uses_firestore():
+            try:
+                documents = list(firestore_client().collection("demo_events").stream())
+                for document in documents:
+                    document.reference.delete()
+                return len(documents)
+            except Exception as error:
+                raise DataServiceError(f"unable to clear demo events: {error}") from error
+
         count = len(self.demo_events())
         self.demo_events_path.parent.mkdir(parents=True, exist_ok=True)
         with self._demo_lock:
