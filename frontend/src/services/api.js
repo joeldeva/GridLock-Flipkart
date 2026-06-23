@@ -58,6 +58,43 @@ export function getMonitoringSummary() {
   return request('/monitoring/summary');
 }
 
+export function getKnowledgeGraphSummary() {
+  return request('/knowledge-graph/summary');
+}
+
+export function getEventMemory(eventCause = '', corridor = '') {
+  const params = new URLSearchParams();
+  if (eventCause) params.set('event_cause', eventCause);
+  if (corridor) params.set('corridor', corridor);
+  const query = params.toString();
+  return request(`/knowledge-graph/event-memory${query ? `?${query}` : ''}`);
+}
+
+export function submitPostEventFeedback(payload) {
+  return request('/feedback/post-event', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getFeedbackSummary() {
+  return request('/feedback/summary');
+}
+
+export function simulateDigitalTwin(payload) {
+  return request('/digital-twin/simulate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function runAgentDecision(payload) {
+  return request('/agents/decision', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function predictEvent(event) {
   return request('/predict', {
     method: 'POST',

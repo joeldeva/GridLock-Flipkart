@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -33,6 +33,7 @@ class HealthResponse(BaseModel):
     dataset_loaded: bool
     model_loaded: bool
     detail: str | None = None
+    modules_available: list[str] = Field(default_factory=list)
 
 
 class SummaryResponse(BaseModel):
@@ -127,8 +128,13 @@ class PredictionResponse(BaseModel):
     manpower_required: int = Field(gt=0)
     barricades_required: int = Field(ge=0)
     diversion_required: bool
-    action_plan: list[str] = Field(min_length=1, max_length=4)
+    ambulance_required: int = Field(ge=0)
+    tow_trucks_required: int = Field(ge=0)
+    field_supervisor_required: bool
+    response_priority_band: Literal["P1 Critical", "P2 High", "P3 Moderate", "P4 Low"]
+    action_plan: list[str] = Field(min_length=1, max_length=8)
     prediction_explanation: PredictionExplanation
+    historical_similarity: dict[str, Any]
 
 
 class DemoEventResponse(PredictionResponse):
@@ -186,3 +192,29 @@ class ScenarioCompareResponse(BaseModel):
     scenario_a: PredictionResponse
     scenario_b: PredictionResponse
     comparison: ScenarioComparison
+
+
+class PostEventFeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    event_id: str = Field(min_length=1, max_length=100)
+    actual_road_closure: bool
+    actual_handling_duration_minutes: float = Field(ge=0, le=1440)
+    actual_manpower_used: int = Field(ge=0, le=100)
+    actual_barricades_used: int = Field(ge=0, le=100)
+    diversion_used: bool
+    operator_notes: str = Field(default="", max_length=2000)
+
+
+class ScenarioPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    plan_name: str = Field(min_length=1, max_length=100)
+    manpower_multiplier: float = Field(gt=0, le=3)
+    barricade_multiplier: float = Field(gt=0, le=3)
+    diversion_strategy: Literal["minimal", "recommended", "aggressive"]
+
+
+class DigitalTwinSimulationRequest(BaseModel):
+    base_event: PredictionRequest
+    plans: list[ScenarioPlanRequest] | None = None

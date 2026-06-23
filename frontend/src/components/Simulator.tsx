@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart,
+  Bot,
   ChevronRight,
   Clock,
+  GitCompare,
   LoaderCircle,
   MapPin,
+  Network,
   Play,
   RefreshCcw,
   Save,
@@ -13,11 +16,12 @@ import {
   Sliders,
   Sparkles,
   TrafficCone,
+  Truck,
   Users,
 } from 'lucide-react';
 
-import { compareScenarios, createDemoEvent, predictEvent } from '../services/api';
-import type { DemoEvent, EventRecord, PredictionRequest, PredictionResult, PriorityLabel, ScenarioCompareResult } from '../types';
+import { compareScenarios, createDemoEvent, predictEvent, runAgentDecision, simulateDigitalTwin } from '../services/api';
+import type { AgentDecisionResult, DemoEvent, DigitalTwinResult, EventRecord, PredictionRequest, PredictionResult, PriorityLabel, ScenarioCompareResult } from '../types';
 
 interface SimulatorProps {
   events: EventRecord[];
@@ -76,6 +80,12 @@ export default function Simulator({ events, onDemoEventSaved, onPrediction, onEx
   const [comparison, setComparison] = useState<ScenarioCompareResult | null>(null);
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
+  const [agentDecision, setAgentDecision] = useState<AgentDecisionResult | null>(null);
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [simulation, setSimulation] = useState<DigitalTwinResult | null>(null);
+  const [simulationLoading, setSimulationLoading] = useState(false);
+  const [simulationError, setSimulationError] = useState<string | null>(null);
   const mapCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const corridorOptions = useMemo(() => Array.from(new Set(events.map((event) => event.corridor))).slice(0, 50), [events]);
@@ -126,6 +136,10 @@ export default function Simulator({ events, onDemoEventSaved, onPrediction, onEx
     setError(null);
     setSaveMessage(null);
     setSaveError(null);
+    setAgentDecision(null);
+    setAgentError(null);
+    setSimulation(null);
+    setSimulationError(null);
   };
 
   const runPrediction = async () => {
@@ -136,6 +150,8 @@ export default function Simulator({ events, onDemoEventSaved, onPrediction, onEx
     try {
       const result = await predictEvent(form) as PredictionResult;
       setPrediction(result);
+      setAgentDecision(null);
+      setSimulation(null);
       onPrediction(result);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Prediction failed.');
@@ -171,6 +187,30 @@ export default function Simulator({ events, onDemoEventSaved, onPrediction, onEx
       setCompareError(requestError instanceof Error ? requestError.message : 'Scenario comparison failed.');
     } finally {
       setCompareLoading(false);
+    }
+  };
+
+  const runCopilotAnalysis = async () => {
+    setAgentLoading(true);
+    setAgentError(null);
+    try {
+      setAgentDecision(await runAgentDecision(form) as AgentDecisionResult);
+    } catch (requestError) {
+      setAgentError(requestError instanceof Error ? requestError.message : 'Copilot analysis failed.');
+    } finally {
+      setAgentLoading(false);
+    }
+  };
+
+  const runPlanSimulation = async () => {
+    setSimulationLoading(true);
+    setSimulationError(null);
+    try {
+      setSimulation(await simulateDigitalTwin({ base_event: form }) as DigitalTwinResult);
+    } catch (requestError) {
+      setSimulationError(requestError instanceof Error ? requestError.message : 'Scenario simulation failed.');
+    } finally {
+      setSimulationLoading(false);
     }
   };
 
@@ -312,6 +352,87 @@ export default function Simulator({ events, onDemoEventSaved, onPrediction, onEx
             })}
           </div>
 
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div className="glass-panel rounded-sm p-4">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h3 className="font-sans text-xs font-bold text-on-surface uppercase tracking-wider flex items-center gap-2"><Truck className="w-4 h-4 text-primary" /> Extended Dispatch</h3>
+                {prediction && <span className="font-mono text-[9px] text-primary font-bold">{prediction.response_priority_band}</span>}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  ['Ambulances', prediction ? `${prediction.ambulance_required} units` : '--'],
+                  ['Tow trucks', prediction ? `${prediction.tow_trucks_required} units` : '--'],
+                  ['Field supervisor', prediction ? (prediction.field_supervisor_required ? 'Required' : 'Not required') : '--'],
+                  ['Priority band', prediction?.response_priority_band ?? '--'],
+                ].map(([label, value]) => (
+                  <div key={label} className="bg-surface border border-outline-variant rounded-sm p-3">
+                    <div className="font-mono text-[9px] text-outline uppercase font-bold">{label}</div>
+                    <div className="font-sans text-xs font-bold text-on-surface mt-1">{value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="glass-panel rounded-sm p-4">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h3 className="font-sans text-xs font-bold text-on-surface uppercase tracking-wider flex items-center gap-2"><Network className="w-4 h-4 text-primary" /> Historical Similarity</h3>
+                <span className="font-mono text-[9px] text-outline font-bold">{prediction?.historical_similarity ? `${prediction.historical_similarity.similarity_score.toFixed(0)} / 100` : 'NO RUN'}</span>
+              </div>
+              {prediction?.historical_similarity ? (
+                <div className="space-y-3">
+                  <p className="font-sans text-[11px] text-on-surface-variant leading-relaxed">{prediction.historical_similarity.historical_pattern_summary}</p>
+                  <div className="space-y-2">
+                    {prediction.historical_similarity.top_matches.slice(0, 3).map((match) => (
+                      <div key={match.id} className="flex items-center justify-between gap-3 bg-surface border border-outline-variant rounded-sm px-3 py-2">
+                        <div className="min-w-0">
+                          <div className="font-mono text-[10px] font-bold text-on-surface truncate">{match.event_cause.replaceAll('_', ' ')} · {match.corridor}</div>
+                          <div className="font-sans text-[10px] text-outline truncate">{match.police_station} · {match.severity_label} · closure {match.requires_road_closure ? 'yes' : 'no'}</div>
+                        </div>
+                        <span className="font-mono text-[9px] font-bold text-primary shrink-0">{match.similarity_score.toFixed(0)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="font-sans text-xs text-outline">Run a prediction to compare against similar historical records.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="glass-panel rounded-sm overflow-hidden">
+            <div className="p-4 border-b border-outline-variant bg-surface flex flex-wrap items-center gap-3">
+              <div className="mr-auto">
+                <h3 className="font-sans text-xs font-bold text-on-surface uppercase tracking-wider flex items-center gap-2"><Bot className="w-4 h-4 text-primary" /> AI Operations Copilot</h3>
+                <p className="font-mono text-[9px] text-outline mt-1">Orchestrated decision-support agents, not autonomous enforcement.</p>
+              </div>
+              <button onClick={() => void runCopilotAnalysis()} disabled={agentLoading} className="px-3 py-2 bg-primary text-on-primary rounded-sm text-xs font-bold disabled:opacity-50">{agentLoading ? 'Running...' : 'Run Copilot Analysis'}</button>
+            </div>
+            {agentError && <p className="p-4 text-xs text-error bg-error-container/40">{agentError}</p>}
+            {agentDecision ? (
+              <div className="p-4 space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  {[
+                    ['Traffic Risk Agent', agentDecision.traffic_risk_agent],
+                    ['Resource Agent', agentDecision.resource_agent],
+                    ['Diversion Agent', agentDecision.diversion_agent],
+                    ['Learning Agent', agentDecision.learning_agent],
+                  ].map(([title, module]) => (
+                    <div key={title as string} className="bg-surface border border-outline-variant rounded-sm p-3">
+                      <div className="font-mono text-[9px] text-primary uppercase font-bold">{title as string}</div>
+                      <p className="font-sans text-[10px] text-on-surface-variant mt-1 leading-relaxed">{(module as { role: string }).role}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="bg-primary-container/10 border border-primary/20 rounded-sm p-3">
+                  <div className="font-mono text-[9px] text-primary uppercase font-bold">Final Operator Summary</div>
+                  <p className="font-sans text-xs font-semibold text-on-surface mt-1">{agentDecision.final_recommendation.operator_summary}</p>
+                </div>
+              </div>
+            ) : (
+              <p className="p-4 font-sans text-xs text-outline">Run the copilot to summarize traffic risk, resources, diversion posture, and feedback readiness.</p>
+            )}
+          </div>
+
           <div className="glass-panel rounded-sm overflow-hidden">
             <div className="p-4 border-b border-outline-variant bg-surface flex items-center justify-between">
               <h3 className="font-sans text-xs font-bold text-on-surface uppercase tracking-wider flex items-center gap-2"><Sparkles className="w-4 h-4 text-primary" /> Why this prediction?</h3>
@@ -389,6 +510,60 @@ export default function Simulator({ events, onDemoEventSaved, onPrediction, onEx
                 <p className="font-sans text-xs font-semibold text-primary">{comparison.comparison.summary}</p>
               </div>
             ) : <p className="p-4 font-sans text-xs text-outline">Choose a Scenario B preset to compare against the current form.</p>}
+          </div>
+
+          <div className="glass-panel rounded-sm overflow-hidden">
+            <div className="p-4 border-b border-outline-variant bg-surface flex flex-wrap items-center gap-3">
+              <div className="mr-auto">
+                <h3 className="font-sans text-xs font-bold text-on-surface uppercase tracking-wider flex items-center gap-2"><GitCompare className="w-4 h-4 text-primary" /> Scenario Simulation</h3>
+                <p className="font-mono text-[9px] text-outline mt-1">Digital-twin-lite scenario simulation prototype</p>
+              </div>
+              <button onClick={() => void runPlanSimulation()} disabled={simulationLoading} className="px-3 py-2 bg-primary text-on-primary rounded-sm text-xs font-bold disabled:opacity-50">{simulationLoading ? 'Simulating...' : 'Run Plan A/B/C Simulation'}</button>
+            </div>
+            {simulationError && <p className="p-4 text-xs text-error bg-error-container/40">{simulationError}</p>}
+            {simulation ? (
+              <div className="p-4 space-y-4">
+                <p className="font-sans text-[11px] text-on-surface-variant">{simulation.disclaimer}</p>
+                <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
+                  {simulation.plans.map((plan) => {
+                    const recommended = simulation.recommended_plan?.plan_name === plan.plan_name;
+                    return (
+                      <div key={plan.plan_name} className={`rounded-sm border p-3 bg-surface ${recommended ? 'border-primary shadow-sm' : 'border-outline-variant'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="font-sans text-xs font-bold text-on-surface">{plan.plan_name}</h4>
+                          <span className={`font-mono text-[9px] font-bold px-2 py-0.5 rounded-sm ${recommended ? 'bg-primary text-on-primary' : 'bg-surface-container text-outline'}`}>RANK {plan.rank}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 mt-3">
+                          {[
+                            ['Officers', plan.manpower],
+                            ['Barricades', plan.barricades],
+                            ['Ambulance', plan.ambulance_required],
+                            ['Tow trucks', plan.tow_trucks_required],
+                            ['Cost score', plan.estimated_operational_cost_score],
+                            ['Residual risk', plan.estimated_congestion_risk_after_plan],
+                            ['Safety score', plan.estimated_safety_score],
+                            ['Load score', plan.resource_load_score],
+                          ].map(([label, value]) => (
+                            <div key={label} className="border border-outline-variant rounded-sm px-2 py-1.5">
+                              <div className="font-mono text-[8px] text-outline uppercase font-bold">{label}</div>
+                              <div className="font-sans text-xs font-bold text-on-surface">{value}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 mt-3 font-sans text-[10px] text-on-surface-variant">
+                          <p><strong className="text-primary">Pros:</strong> {plan.pros.join('; ')}</p>
+                          <p><strong className="text-error">Cons:</strong> {plan.cons.join('; ')}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="font-sans text-xs font-semibold text-primary">{simulation.summary}</p>
+                <p className="font-mono text-[9px] text-outline">Prototype scenario comparison; not measured traffic microsimulation.</p>
+              </div>
+            ) : (
+              <p className="p-4 font-sans text-xs text-outline">Use the current simulator event as the base event for Plan A/B/C comparison.</p>
+            )}
           </div>
         </div>
       </div>

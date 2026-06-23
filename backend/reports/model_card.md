@@ -49,6 +49,12 @@ Confusion matrix: TN 1,106; FP 387; FN 35; TP 107.
 
 Human review is required; probability is not a command. Operators may override every output using current field context. Predictions must not be treated as exact traffic truth, legal evidence, or emergency instructions.
 
+## Decision-Support Extensions
+
+The application also includes explainability, rule-based operational risk, ambulance/tow support recommendation, SOP response planning, Scenario Simulation Prototype, Knowledge Graph-Style Event Memory, Feedback Capture Loop, and Orchestrated Decision-Support Agents. These modules consume the model probability and transparent rules; they do not change the official ML target or retrain the model.
+
+The MVP does not perform measured traffic microsimulation, automatic continuous retraining, or autonomous enforcement. These remain production roadmap items.
+
 ## System Boundary
 
 The historical dashboard and predictive simulator are separate components. Demo-created events are clearly labeled, persisted locally for presentation only, and never added to model training data. The MVP does not update or retrain the model from incoming events. It supports human-in-the-loop decision-making; traffic officers verify context and retain final authority.

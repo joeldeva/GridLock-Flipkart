@@ -41,6 +41,12 @@ EXPECTED_MODEL_VERSION = "logistic-regression-chronological-v1.0"
 @contextmanager
 def preserve_demo_events():
     path = PROJECT_ROOT / "backend" / "reports" / "demo_events.jsonl"
+    with preserve_file(path):
+        yield
+
+
+@contextmanager
+def preserve_file(path: Path):
     original = path.read_bytes() if path.is_file() else None
     try:
         yield
@@ -65,7 +71,8 @@ def validate() -> None:
     required_outputs = {
         "road_closure_probability", "risk_score", "severity_label",
         "estimated_duration_minutes", "manpower_required", "barricades_required",
-        "diversion_required", "action_plan",
+        "diversion_required", "action_plan", "ambulance_required",
+        "tow_trucks_required", "field_supervisor_required", "response_priority_band",
     }
     if not required_outputs.issubset(engine_result):
         raise AssertionError("Prediction engine is missing required fields")
@@ -89,7 +96,10 @@ def validate() -> None:
         PROJECT_ROOT / "backend/reports/evaluation_summary.md",
         *sorted((PROJECT_ROOT / "frontend/src").rglob("*.tsx")),
     ]
-    forbidden_wording = ("real-time learning", "exact traffic delay", "autonomous closure")
+    forbidden_wording = (
+        "real-time learning", "exact traffic delay", "autonomous closure",
+        "true digital twin", "automatic continuous learning",
+    )
     for path in wording_files:
         content = path.read_text(encoding="utf-8").casefold()
         matches = [phrase for phrase in forbidden_wording if phrase in content]
@@ -98,7 +108,11 @@ def validate() -> None:
                 f"pitch-unsafe wording found in {path.relative_to(PROJECT_ROOT)}: {', '.join(matches)}"
             )
 
-    with preserve_demo_events(), TestClient(app) as client:
+    with (
+        preserve_demo_events(),
+        preserve_file(PROJECT_ROOT / "backend" / "reports" / "post_event_feedback.jsonl"),
+        TestClient(app) as client,
+    ):
         events = client.get(
             "/events", params={"limit": 500, "valid_coordinates_only": True}
         )
@@ -150,8 +164,12 @@ def validate() -> None:
         prediction = client.post("/predict", json=SAMPLE)
         if prediction.status_code != 200:
             raise AssertionError(f"/predict failed: {prediction.text}")
-        if "prediction_explanation" not in prediction.json():
+        prediction_payload = prediction.json()
+        if "prediction_explanation" not in prediction_payload:
             raise AssertionError("/predict is missing prediction_explanation")
+        for field in ("ambulance_required", "tow_trucks_required", "historical_similarity"):
+            if field not in prediction_payload:
+                raise AssertionError(f"/predict is missing {field}")
 
         comparison = client.post(
             "/scenario/compare",
@@ -159,6 +177,50 @@ def validate() -> None:
         )
         if comparison.status_code != 200 or "comparison" not in comparison.json():
             raise AssertionError(f"/scenario/compare failed: {comparison.text}")
+
+        knowledge_summary = client.get("/knowledge-graph/summary")
+        if knowledge_summary.status_code != 200 or "relationships" not in knowledge_summary.json():
+            raise AssertionError(f"/knowledge-graph/summary failed: {knowledge_summary.text}")
+
+        event_memory = client.get(
+            "/knowledge-graph/event-memory",
+            params={"event_cause": "accident", "corridor": "ORR East 1"},
+        )
+        if event_memory.status_code != 200 or "historical_count" not in event_memory.json():
+            raise AssertionError(f"/knowledge-graph/event-memory failed: {event_memory.text}")
+
+        feedback = client.post(
+            "/feedback/post-event",
+            json={
+                "event_id": "validation_event",
+                "actual_road_closure": True,
+                "actual_handling_duration_minutes": 45,
+                "actual_manpower_used": 5,
+                "actual_barricades_used": 3,
+                "diversion_used": True,
+                "operator_notes": "validation feedback record",
+            },
+        )
+        if feedback.status_code != 200 or feedback.json().get("learning_mode") != "feedback_capture_only":
+            raise AssertionError(f"/feedback/post-event failed: {feedback.text}")
+
+        feedback_summary = client.get("/feedback/summary")
+        if feedback_summary.status_code != 200 or "feedback_count" not in feedback_summary.json():
+            raise AssertionError(f"/feedback/summary failed: {feedback_summary.text}")
+
+        simulation = client.post("/digital-twin/simulate", json={"base_event": SAMPLE})
+        simulation_payload = simulation.json() if simulation.status_code == 200 else {}
+        plan_names = [plan.get("plan_name", "") for plan in simulation_payload.get("plans", [])]
+        if (
+            simulation.status_code != 200
+            or simulation_payload.get("simulation_type") != "digital_twin_lite_scenario_simulation"
+            or not all(any(f"Plan {name}" in plan for plan in plan_names) for name in ("A", "B", "C"))
+        ):
+            raise AssertionError(f"/digital-twin/simulate failed: {simulation.text}")
+
+        agent_decision = client.post("/agents/decision", json=SAMPLE)
+        if agent_decision.status_code != 200 or agent_decision.json().get("agent_mode") != "orchestrated_decision_support":
+            raise AssertionError(f"/agents/decision failed: {agent_decision.text}")
 
         for endpoint in ("/kpis", "/monitoring/summary"):
             response = client.get(endpoint)
@@ -183,9 +245,8 @@ def main() -> int:
         print(f"FINAL VALIDATION FAILED: {error}", file=sys.stderr)
         return 1
     print(
-        "FINAL VALIDATION PASSED: AstraFlow AI is pitch-ready with chronological "
-        "evaluation, representative map events, demo event persistence, and safe "
-        "decision-support framing."
+        "FINAL VALIDATION PASSED: AstraFlow AI includes advanced decision-support "
+        "modules with safe MVP framing."
     )
     return 0
 

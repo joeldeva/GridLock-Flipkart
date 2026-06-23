@@ -13,8 +13,12 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.app.agent_engine import AgentDecisionEngine
 from backend.app.data_service import DataServiceError, EventDataService
+from backend.app.digital_twin_service import DigitalTwinService
 from backend.app.explainability import explain_prediction
+from backend.app.feedback_service import FeedbackService
+from backend.app.knowledge_graph_service import KnowledgeGraphService
 from backend.app.kpi_service import calculate_kpis
 from backend.app.monitoring import log_prediction_request, monitoring_summary
 from backend.app.prediction_engine import PredictionEngine, PredictionEngineError
@@ -26,12 +30,15 @@ from backend.app.schemas import (
     EventsResponse,
     HealthResponse,
     HotspotsResponse,
+    DigitalTwinSimulationRequest,
     PredictionRequest,
     PredictionResponse,
+    PostEventFeedbackRequest,
     ScenarioCompareRequest,
     ScenarioCompareResponse,
     SummaryResponse,
 )
+from backend.app.similarity_service import HistoricalSimilarityService
 
 
 APP_NAME = "AstraFlow AI"
@@ -43,10 +50,23 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     app.state.data_service = None
     app.state.prediction_engine = None
+    app.state.similarity_service = None
+    app.state.knowledge_graph_service = None
+    app.state.digital_twin_service = None
+    app.state.agent_decision_engine = None
+    app.state.feedback_service = FeedbackService()
     app.state.startup_error = None
     try:
         app.state.data_service = EventDataService()
-        app.state.prediction_engine = PredictionEngine()
+        engine = PredictionEngine()
+        app.state.prediction_engine = engine
+        app.state.similarity_service = HistoricalSimilarityService(engine=engine)
+        app.state.knowledge_graph_service = KnowledgeGraphService()
+        app.state.digital_twin_service = DigitalTwinService(engine=engine)
+        app.state.agent_decision_engine = AgentDecisionEngine(
+            engine=engine,
+            similarity_service=app.state.similarity_service,
+        )
     except (DataServiceError, PredictionEngineError) as error:
         app.state.startup_error = str(error)
         logger.exception("AstraFlow startup failed")
@@ -89,9 +109,60 @@ def get_prediction_engine(request: Request) -> PredictionEngine:
     return engine
 
 
-def _prediction_result(engine: PredictionEngine, input_data: dict) -> dict:
+def get_similarity_service(request: Request) -> HistoricalSimilarityService:
+    service = request.app.state.similarity_service
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=request.app.state.startup_error or "historical similarity is unavailable",
+        )
+    return service
+
+
+def get_knowledge_graph_service(request: Request) -> KnowledgeGraphService:
+    service = request.app.state.knowledge_graph_service
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=request.app.state.startup_error or "event memory is unavailable",
+        )
+    return service
+
+
+def get_digital_twin_service(request: Request) -> DigitalTwinService:
+    service = request.app.state.digital_twin_service
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=request.app.state.startup_error or "scenario simulation is unavailable",
+        )
+    return service
+
+
+def get_agent_decision_engine(request: Request) -> AgentDecisionEngine:
+    service = request.app.state.agent_decision_engine
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=request.app.state.startup_error or "decision engine is unavailable",
+        )
+    return service
+
+
+def get_feedback_service(request: Request) -> FeedbackService:
+    return request.app.state.feedback_service
+
+
+def _prediction_result(
+    engine: PredictionEngine,
+    similarity_service: HistoricalSimilarityService,
+    input_data: dict,
+) -> dict:
     result = engine.predict(input_data)
     result["prediction_explanation"] = explain_prediction(engine.prepare_input(input_data))
+    result["historical_similarity"] = similarity_service.get_historical_similarity(
+        input_data, top_k=5
+    )
     return result
 
 
@@ -117,6 +188,13 @@ def health(request: Request) -> HealthResponse:
         dataset_loaded=dataset_loaded,
         model_loaded=model_loaded,
         detail=None if healthy else request.app.state.startup_error,
+        modules_available=[
+            "historical_similarity",
+            "knowledge_graph_style_event_memory",
+            "feedback_loop_prototype",
+            "digital_twin_lite_scenario_simulation",
+            "orchestrated_decision_support",
+        ],
     )
 
 
@@ -163,10 +241,13 @@ def create_demo_event(
     payload: PredictionRequest,
     service: Annotated[EventDataService, Depends(get_data_service)],
     engine: Annotated[PredictionEngine, Depends(get_prediction_engine)],
+    similarity_service: Annotated[
+        HistoricalSimilarityService, Depends(get_similarity_service)
+    ],
 ) -> DemoEventResponse:
     try:
         now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
-        result = _prediction_result(engine, payload.model_dump())
+        result = _prediction_result(engine, similarity_service, payload.model_dump())
         demo_event = DemoEventResponse(
             **payload.model_dump(),
             **result,
@@ -252,6 +333,15 @@ def trust() -> dict:
             "Human review is required before operational action.",
             "The ML output is a probability, not an enforcement command.",
             "Handling duration and resources are transparent estimates, not real congestion-delay predictions.",
+            "Digital twin features are scenario simulation prototypes, not measured traffic microsimulation.",
+            "Post-event learning is feedback capture only; retraining is future production scope.",
+        ],
+        "modules_available": [
+            "historical_similarity",
+            "knowledge_graph_style_event_memory",
+            "feedback_loop_prototype",
+            "digital_twin_lite_scenario_simulation",
+            "orchestrated_decision_support",
         ],
     }
 
@@ -265,11 +355,14 @@ def monitoring() -> dict:
 def predict(
     payload: PredictionRequest,
     engine: Annotated[PredictionEngine, Depends(get_prediction_engine)],
+    similarity_service: Annotated[
+        HistoricalSimilarityService, Depends(get_similarity_service)
+    ],
 ) -> PredictionResponse:
     started = perf_counter()
     try:
         input_data = payload.model_dump()
-        result = _prediction_result(engine, input_data)
+        result = _prediction_result(engine, similarity_service, input_data)
         log_prediction_request(
             latency_ms=(perf_counter() - started) * 1000,
             status="success",
@@ -296,9 +389,12 @@ def predict(
 def compare_scenarios(
     payload: ScenarioCompareRequest,
     engine: Annotated[PredictionEngine, Depends(get_prediction_engine)],
+    similarity_service: Annotated[
+        HistoricalSimilarityService, Depends(get_similarity_service)
+    ],
 ) -> ScenarioCompareResponse:
-    result_a = _prediction_result(engine, payload.scenario_a.model_dump())
-    result_b = _prediction_result(engine, payload.scenario_b.model_dump())
+    result_a = _prediction_result(engine, similarity_service, payload.scenario_a.model_dump())
+    result_b = _prediction_result(engine, similarity_service, payload.scenario_b.model_dump())
     risk_delta = result_a["risk_score"] - result_b["risk_score"]
     probability_delta = result_a["road_closure_probability"] - result_b["road_closure_probability"]
     if risk_delta > 0 or (risk_delta == 0 and probability_delta > 0):
@@ -325,3 +421,51 @@ def compare_scenarios(
             "summary": summary,
         },
     )
+
+
+@app.get("/knowledge-graph/summary", tags=["Event Memory"])
+def knowledge_graph_summary(
+    service: Annotated[KnowledgeGraphService, Depends(get_knowledge_graph_service)],
+) -> dict:
+    return service.summary()
+
+
+@app.get("/knowledge-graph/event-memory", tags=["Event Memory"])
+def knowledge_graph_event_memory(
+    service: Annotated[KnowledgeGraphService, Depends(get_knowledge_graph_service)],
+    event_cause: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    corridor: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+) -> dict:
+    return service.event_memory(event_cause=event_cause, corridor=corridor)
+
+
+@app.post("/feedback/post-event", tags=["Feedback"])
+def post_event_feedback(
+    payload: PostEventFeedbackRequest,
+    service: Annotated[FeedbackService, Depends(get_feedback_service)],
+) -> dict:
+    return service.store(payload.model_dump())
+
+
+@app.get("/feedback/summary", tags=["Feedback"])
+def feedback_summary(
+    service: Annotated[FeedbackService, Depends(get_feedback_service)],
+) -> dict:
+    return service.summary()
+
+
+@app.post("/digital-twin/simulate", tags=["Scenario Simulation"])
+def digital_twin_simulate(
+    payload: DigitalTwinSimulationRequest,
+    service: Annotated[DigitalTwinService, Depends(get_digital_twin_service)],
+) -> dict:
+    plans = [plan.model_dump() for plan in payload.plans] if payload.plans else None
+    return service.simulate(payload.base_event.model_dump(), plans=plans)
+
+
+@app.post("/agents/decision", tags=["Decision Support"])
+def agent_decision(
+    payload: PredictionRequest,
+    service: Annotated[AgentDecisionEngine, Depends(get_agent_decision_engine)],
+) -> dict:
+    return service.decide(payload.model_dump())

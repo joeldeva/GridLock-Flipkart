@@ -1,13 +1,18 @@
+import { useEffect, useState } from 'react';
 import {
   CheckSquare,
   Clock,
   Library,
+  LoaderCircle,
   PlayCircle,
+  Send,
   ShieldCheck,
   TrafficCone,
   Users,
 } from 'lucide-react';
 
+import { getFeedbackSummary, submitPostEventFeedback } from '../services/api';
+import type { FeedbackSummary } from '../types';
 import type { PredictionResult } from '../types';
 
 interface ResponsePlanProps {
@@ -16,6 +21,49 @@ interface ResponsePlanProps {
 }
 
 export default function ResponsePlan({ prediction, onOpenSimulator }: ResponsePlanProps) {
+  const [feedbackSummary, setFeedbackSummary] = useState<FeedbackSummary | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackSuccess, setFeedbackSuccess] = useState<string | null>(null);
+  const [feedbackForm, setFeedbackForm] = useState({
+    actual_road_closure: false,
+    actual_handling_duration_minutes: 45,
+    actual_manpower_used: 4,
+    actual_barricades_used: 2,
+    diversion_used: false,
+    operator_notes: '',
+  });
+
+  const loadFeedbackSummary = async () => {
+    try {
+      setFeedbackSummary(await getFeedbackSummary() as FeedbackSummary);
+    } catch {
+      setFeedbackSummary(null);
+    }
+  };
+
+  useEffect(() => {
+    void loadFeedbackSummary();
+  }, []);
+
+  const submitFeedback = async () => {
+    setFeedbackLoading(true);
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    try {
+      await submitPostEventFeedback({
+        event_id: 'latest_simulator_prediction',
+        ...feedbackForm,
+      });
+      setFeedbackSuccess('Feedback captured for future model improvement.');
+      await loadFeedbackSummary();
+    } catch (requestError) {
+      setFeedbackError(requestError instanceof Error ? requestError.message : 'Unable to submit feedback.');
+    } finally {
+      setFeedbackLoading(false);
+    }
+  };
+
   const preventiveDiversion = Boolean(
     prediction?.severity_label === 'High'
     && prediction.road_closure_probability < 0.5,
@@ -79,6 +127,72 @@ export default function ResponsePlan({ prediction, onOpenSimulator }: ResponsePl
           </div>
         </div>
       )}
+
+      <div className="glass-panel rounded-sm overflow-hidden">
+        <div className="p-4 border-b border-outline-variant bg-surface flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-sans text-xs font-bold text-on-surface uppercase tracking-wider">Post-Event Feedback</h3>
+            <p className="font-sans text-[11px] text-on-surface-variant mt-1">Feedback Capture Loop. MVP captures feedback; automatic retraining is future scope.</p>
+          </div>
+          {feedbackSummary && <span className="font-mono text-[9px] text-outline font-bold">{feedbackSummary.feedback_count} records captured</span>}
+        </div>
+
+        <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label className="flex items-center gap-2 bg-surface border border-outline-variant rounded-sm px-3 py-2 text-xs font-semibold text-on-surface-variant">
+              <input type="checkbox" checked={feedbackForm.actual_road_closure} onChange={(event) => setFeedbackForm({ ...feedbackForm, actual_road_closure: event.target.checked })} />
+              Actual road closure used
+            </label>
+            <label className="flex items-center gap-2 bg-surface border border-outline-variant rounded-sm px-3 py-2 text-xs font-semibold text-on-surface-variant">
+              <input type="checkbox" checked={feedbackForm.diversion_used} onChange={(event) => setFeedbackForm({ ...feedbackForm, diversion_used: event.target.checked })} />
+              Diversion used
+            </label>
+            <label className="font-sans text-[10px] font-bold text-outline uppercase">Actual handling duration
+              <input type="number" min="0" value={feedbackForm.actual_handling_duration_minutes} onChange={(event) => setFeedbackForm({ ...feedbackForm, actual_handling_duration_minutes: Number(event.target.value) })} className="mt-1.5 w-full bg-white border border-outline-variant rounded-sm px-3 py-2 font-mono text-xs text-on-surface" />
+            </label>
+            <label className="font-sans text-[10px] font-bold text-outline uppercase">Actual manpower used
+              <input type="number" min="0" value={feedbackForm.actual_manpower_used} onChange={(event) => setFeedbackForm({ ...feedbackForm, actual_manpower_used: Number(event.target.value) })} className="mt-1.5 w-full bg-white border border-outline-variant rounded-sm px-3 py-2 font-mono text-xs text-on-surface" />
+            </label>
+            <label className="font-sans text-[10px] font-bold text-outline uppercase">Actual barricades used
+              <input type="number" min="0" value={feedbackForm.actual_barricades_used} onChange={(event) => setFeedbackForm({ ...feedbackForm, actual_barricades_used: Number(event.target.value) })} className="mt-1.5 w-full bg-white border border-outline-variant rounded-sm px-3 py-2 font-mono text-xs text-on-surface" />
+            </label>
+            <label className="font-sans text-[10px] font-bold text-outline uppercase md:col-span-2">Operator notes
+              <textarea value={feedbackForm.operator_notes} onChange={(event) => setFeedbackForm({ ...feedbackForm, operator_notes: event.target.value })} className="mt-1.5 w-full min-h-20 bg-white border border-outline-variant rounded-sm px-3 py-2 text-xs text-on-surface" placeholder="Add field observations after the event..." />
+            </label>
+            <div className="md:col-span-2 flex flex-wrap items-center gap-3">
+              <button onClick={() => void submitFeedback()} disabled={feedbackLoading} className="bg-primary text-on-primary text-xs font-sans font-bold py-2.5 px-4 rounded-sm shadow-sm flex items-center gap-1.5 disabled:opacity-50">
+                {feedbackLoading ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                Submit Feedback
+              </button>
+              {feedbackSuccess && <span className="text-xs font-semibold text-primary">{feedbackSuccess}</span>}
+              {feedbackError && <span className="text-xs font-semibold text-error">{feedbackError}</span>}
+            </div>
+          </div>
+
+          <div className="lg:col-span-4 bg-surface border border-outline-variant rounded-sm p-4">
+            <div className="font-mono text-[9px] text-outline uppercase font-bold mb-3">Feedback Summary</div>
+            {feedbackSummary ? (
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  ['Count', feedbackSummary.feedback_count],
+                  ['Closure rate', `${Math.round(feedbackSummary.closure_rate_from_feedback * 100)}%`],
+                  ['Avg duration', `${feedbackSummary.average_actual_duration} min`],
+                  ['Avg officers', feedbackSummary.average_manpower_used],
+                  ['Avg barricades', feedbackSummary.average_barricades_used],
+                ].map(([label, value]) => (
+                  <div key={label} className="border border-outline-variant rounded-sm p-2">
+                    <div className="font-mono text-[8px] text-outline uppercase font-bold">{label}</div>
+                    <div className="font-sans text-xs font-bold text-on-surface mt-1">{value}</div>
+                  </div>
+                ))}
+                <p className="col-span-2 text-[10px] text-on-surface-variant leading-relaxed">{feedbackSummary.note}</p>
+              </div>
+            ) : (
+              <p className="text-xs text-outline">No feedback summary available yet.</p>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -57,6 +57,12 @@ Vehicle breakdown dominates; planned events are scarce; end timestamps and suppo
 
 It cannot independently support exact traffic speed, congestion delay, queue length, diversion success, manpower optimization, or real-time signal control. It is historical decision-support evidence, not complete traffic truth.
 
+## Decision-Support Features Built On This Dataset
+
+Current implemented modules include ML road-closure prediction, explainable prediction, rule-based operational risk, resource recommendation, ambulance/tow support recommendation, SOP response planning, Scenario Simulation Prototype, Knowledge Graph-Style Event Memory, Feedback Capture Loop, Orchestrated Decision-Support Agents, monitoring, and responsible AI documentation.
+
+The Scenario Simulation Prototype and Knowledge Graph-Style Event Memory are derived from historical event records and transparent rules. They are not measured traffic microsimulation and do not create new ground-truth traffic labels.
+
 ## Dashboard and Demo Data Boundary
 
 Official model evaluation uses a chronological split: the first 80% of historical records by event time are used for training and the last 20% for testing. The dashboard presents this historical dataset, while the predictive simulator evaluates user-entered scenarios separately.

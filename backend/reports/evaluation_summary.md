@@ -30,6 +30,12 @@ The pipeline uses class-balanced models, train-period-only preprocessing, explic
 
 The model predicts road-closure probability, not measured congestion delay. AstraFlow is a hybrid decision-support system: ML estimates closure probability, while a transparent rule engine produces operational guidance that requires human review.
 
+## Product Extensions
+
+AstraFlow exposes the model through a wider decision-support workflow: explainability, rule-based operational risk, resource recommendation, ambulance/tow support recommendation, SOP response planning, Scenario Simulation Prototype, Knowledge Graph-Style Event Memory, Feedback Capture Loop, Orchestrated Decision-Support Agents, monitoring, and responsible AI documentation.
+
+These extensions are not additional trained targets. The MVP does not perform measured traffic microsimulation, automatic continuous retraining, or autonomous enforcement.
+
 ## Historical and Demo Separation
 
 The historical dashboard reports cleaned dataset records. The predictive simulator is separate, and any demo-created event is labeled and persisted locally for presentation only. Demo events do not update the historical dataset or retrain the model. The MVP uses a fixed trained pipeline and supports human-in-the-loop decisions by traffic officers.

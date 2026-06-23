@@ -302,6 +302,45 @@ class PredictionEngine:
         return min(manpower, 8), min(barricades, 6)
 
     @staticmethod
+    def _extended_resource_requirements(
+        prepared: Mapping[str, Any],
+        severity: str,
+        probability: float,
+        risk_score: int,
+    ) -> dict[str, Any]:
+        cause = prepared["event_cause"]
+        ambulance_required = 0
+        tow_trucks_required = 0
+
+        if cause == "accident" and severity == "High":
+            ambulance_required = 2 if risk_score >= 85 else 1
+        elif cause == "accident" and severity == "Medium":
+            ambulance_required = 1
+
+        if cause == "vehicle_breakdown" and severity == "High":
+            tow_trucks_required = 2
+        elif cause == "vehicle_breakdown" and severity == "Medium":
+            tow_trucks_required = 1
+        elif cause == "accident" and severity == "High":
+            tow_trucks_required = 1
+
+        if risk_score >= 85 or probability >= 0.70:
+            response_priority_band = "P1 Critical"
+        elif risk_score >= 65:
+            response_priority_band = "P2 High"
+        elif risk_score >= 36:
+            response_priority_band = "P3 Moderate"
+        else:
+            response_priority_band = "P4 Low"
+
+        return {
+            "ambulance_required": ambulance_required,
+            "tow_trucks_required": tow_trucks_required,
+            "field_supervisor_required": severity == "High" or probability >= 0.50,
+            "response_priority_band": response_priority_band,
+        }
+
+    @staticmethod
     def _action_plan(
         prepared: Mapping[str, Any],
         severity: str,
@@ -309,10 +348,19 @@ class PredictionEngine:
         manpower: int,
         barricades: int,
         diversion_required: bool,
+        ambulance_required: int = 0,
+        tow_trucks_required: int = 0,
+        field_supervisor_required: bool = False,
     ) -> list[str]:
         corridor = prepared["corridor"]
         location = "the incident location" if corridor == "Unknown" else corridor
         actions = [f"Deploy {manpower} traffic officers near {location}."]
+        if ambulance_required:
+            actions.append(f"Dispatch {ambulance_required} ambulance support unit(s).")
+        if tow_trucks_required:
+            actions.append(f"Dispatch {tow_trucks_required} tow support unit(s).")
+        if field_supervisor_required:
+            actions.append("Assign a field supervisor for on-ground coordination.")
         if barricades:
             closure_type = "controlled closure" if probability >= 0.50 else "lane control"
             actions.append(f"Stage {barricades} barricades for {closure_type}.")
@@ -335,6 +383,9 @@ class PredictionEngine:
         )
         manpower, barricades = self._resource_requirements(severity, probability)
         diversion_required = probability >= 0.50 or severity == "High"
+        extended_resources = self._extended_resource_requirements(
+            prepared, severity, probability, risk_score
+        )
         action_plan = self._action_plan(
             prepared,
             severity,
@@ -342,6 +393,9 @@ class PredictionEngine:
             manpower,
             barricades,
             diversion_required,
+            extended_resources["ambulance_required"],
+            extended_resources["tow_trucks_required"],
+            extended_resources["field_supervisor_required"],
         )
         return {
             "road_closure_probability": round(probability, 4),
@@ -351,6 +405,7 @@ class PredictionEngine:
             "manpower_required": manpower,
             "barricades_required": barricades,
             "diversion_required": diversion_required,
+            **extended_resources,
             "action_plan": action_plan,
         }
 

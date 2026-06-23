@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Activity, Download, MapPinned, TrendingUp, Waves } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Activity, Download, LoaderCircle, MapPinned, Network, Search, TrendingUp, Waves } from 'lucide-react';
 
 import AsyncPanel from './AsyncPanel';
-import type { HotspotItem, HotspotsResponse, OperationalKpis } from '../types';
+import { getEventMemory, getKnowledgeGraphSummary } from '../services/api';
+import type { EventMemory, HotspotItem, HotspotsResponse, KnowledgeGraphSummary, OperationalKpis } from '../types';
 
 interface HotspotAnalyticsProps {
   hotspots: HotspotsResponse | null;
@@ -34,6 +35,47 @@ function RankedBars({ items, colorClass }: { items: HotspotItem[]; colorClass: s
 
 export default function HotspotAnalytics({ hotspots, kpis, loading, error, onRetry, onExport }: HotspotAnalyticsProps) {
   const [selectedCategory, setSelectedCategory] = useState<'corridors' | 'stations' | 'causes'>('corridors');
+  const [graphSummary, setGraphSummary] = useState<KnowledgeGraphSummary | null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [graphError, setGraphError] = useState<string | null>(null);
+  const [memoryCause, setMemoryCause] = useState('');
+  const [memoryCorridor, setMemoryCorridor] = useState('');
+  const [eventMemory, setEventMemory] = useState<EventMemory | null>(null);
+  const [memoryLoading, setMemoryLoading] = useState(false);
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setGraphLoading(true);
+    setGraphError(null);
+    getKnowledgeGraphSummary()
+      .then((payload) => {
+        if (!active) return;
+        setGraphSummary(payload as KnowledgeGraphSummary);
+      })
+      .catch((requestError) => {
+        if (!active) return;
+        setGraphError(requestError instanceof Error ? requestError.message : 'Unable to load event memory graph.');
+      })
+      .finally(() => {
+        if (active) setGraphLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const lookupEventMemory = async (cause = memoryCause, corridor = memoryCorridor) => {
+    setMemoryLoading(true);
+    setMemoryError(null);
+    try {
+      setEventMemory(await getEventMemory(cause, corridor) as EventMemory);
+    } catch (requestError) {
+      setMemoryError(requestError instanceof Error ? requestError.message : 'Unable to load event memory.');
+    } finally {
+      setMemoryLoading(false);
+    }
+  };
 
   if (loading || error || !hotspots) {
     return <AsyncPanel loading={loading} error={error} onRetry={onRetry} label="hotspot analytics" />;
@@ -151,6 +193,93 @@ export default function HotspotAnalytics({ hotspots, kpis, loading, error, onRet
           <p className="font-sans text-[10px] text-outline">{kpis.disclaimer} Average handling estimate: {kpis.estimated_average_handling_duration_minutes} minutes.</p>
         </div>
       )}
+
+      <div className="glass-panel rounded-sm overflow-hidden text-left">
+        <div className="p-4 border-b border-outline-variant bg-surface flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-sans text-xs font-bold text-on-surface uppercase tracking-wider flex items-center gap-2"><Network className="w-4 h-4 text-primary" /> Event Memory Graph</h3>
+            <p className="font-sans text-[11px] text-on-surface-variant mt-1">Knowledge graph-style event memory built from historical records.</p>
+          </div>
+          {graphLoading && <span className="font-mono text-[9px] text-outline flex items-center gap-1"><LoaderCircle className="w-3 h-3 animate-spin" /> LOADING</span>}
+        </div>
+
+        {graphError && <p className="p-4 text-xs text-error bg-error-container/40">{graphError}</p>}
+        {graphSummary && (
+          <div className="p-4 space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {[
+                ['Top Event Causes', graphSummary.nodes.event_causes],
+                ['Top Corridors', graphSummary.nodes.corridors],
+                ['Top Police Stations', graphSummary.nodes.police_stations],
+              ].map(([title, items]) => (
+                <div key={title as string} className="bg-surface border border-outline-variant rounded-sm p-3">
+                  <div className="font-mono text-[9px] text-outline uppercase font-bold mb-2">{title as string}</div>
+                  <div className="space-y-1">
+                    {(items as Array<{ name: string; count: number }>).slice(0, 5).map((item) => (
+                      <div key={item.name} className="flex justify-between gap-3 font-sans text-[10px]">
+                        <span className="truncate text-on-surface">{item.name.replaceAll('_', ' ')}</span>
+                        <span className="font-mono text-outline font-bold">{item.count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <div className="font-mono text-[9px] text-outline uppercase font-bold mb-2">Key Relationships</div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {graphSummary.relationships.slice(0, 9).map((relationship) => (
+                  <div key={`${relationship.source}-${relationship.relation}-${relationship.target}`} className="bg-surface border border-outline-variant rounded-sm p-3">
+                    <div className="font-sans text-[11px] font-bold text-on-surface truncate">{relationship.source.replaceAll('_', ' ')} → {relationship.target}</div>
+                    <div className="font-mono text-[9px] text-outline mt-1">{relationship.relation.replaceAll('_', ' ')} · {relationship.count.toLocaleString()} events</div>
+                  </div>
+                ))}
+              </div>
+              <p className="font-sans text-[11px] text-on-surface-variant mt-3">{graphSummary.insight}</p>
+            </div>
+
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-sm p-4">
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3">
+                <label className="font-sans text-[10px] font-bold text-outline uppercase">Event Cause
+                  <select value={memoryCause} onChange={(event) => setMemoryCause(event.target.value)} className="mt-1.5 w-full bg-white border border-outline-variant rounded-sm px-3 py-2 text-xs text-on-surface normal-case">
+                    <option value="">All causes</option>
+                    {hotspots.top_event_causes.map((cause) => <option key={cause.name} value={cause.name}>{cause.name.replaceAll('_', ' ')}</option>)}
+                  </select>
+                </label>
+                <label className="font-sans text-[10px] font-bold text-outline uppercase">Corridor
+                  <select value={memoryCorridor} onChange={(event) => setMemoryCorridor(event.target.value)} className="mt-1.5 w-full bg-white border border-outline-variant rounded-sm px-3 py-2 text-xs text-on-surface normal-case">
+                    <option value="">All corridors</option>
+                    {hotspots.top_corridors.map((corridor) => <option key={corridor.name} value={corridor.name}>{corridor.name}</option>)}
+                  </select>
+                </label>
+                <button onClick={() => void lookupEventMemory()} disabled={memoryLoading} className="self-end px-4 py-2 bg-primary text-on-primary rounded-sm text-xs font-bold flex items-center gap-2 disabled:opacity-50">
+                  {memoryLoading ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  Lookup
+                </button>
+              </div>
+              {memoryError && <p className="mt-3 text-xs text-error">{memoryError}</p>}
+              {eventMemory && (
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 mt-4">
+                  {[
+                    ['Historical count', eventMemory.historical_count.toLocaleString()],
+                    ['Closure rate', `${Math.round(eventMemory.closure_rate * 100)}%`],
+                    ['Avg risk score', eventMemory.average_risk_score.toFixed(1)],
+                    ['Common severity', eventMemory.common_severity ?? 'None'],
+                    ['Top station', eventMemory.top_police_stations[0]?.name ?? 'None'],
+                  ].map(([label, value]) => (
+                    <div key={label} className="bg-white border border-outline-variant rounded-sm p-3">
+                      <div className="font-mono text-[8px] text-outline uppercase font-bold">{label}</div>
+                      <div className="font-sans text-xs font-bold text-on-surface mt-1 truncate">{value}</div>
+                    </div>
+                  ))}
+                  <p className="col-span-2 lg:col-span-5 font-sans text-[11px] text-on-surface-variant">{eventMemory.recommended_note}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

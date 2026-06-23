@@ -2,7 +2,9 @@
 
 **Predict. Prioritize. Respond.**
 
-AstraFlow AI is a hybrid traffic-control-room assistant for forecasting event-related road-closure risk and recommending practical manpower, barricading, diversion, and response actions. It combines a trained binary classifier with transparent operational rules, explainability, historical analytics, scenario comparison, and lightweight monitoring.
+AstraFlow AI is a hybrid traffic-control-room assistant for forecasting event-related road-closure risk and recommending practical manpower, barricading, diversion, and response actions. It combines a trained binary classifier with transparent operational rules, explainability, historical analytics, scenario simulation prototypes, event memory, feedback capture, and lightweight monitoring.
+
+**USP:** AstraFlow AI does not stop at predicting traffic impact. It converts event risk into traffic-police decisions: manpower, barricades, ambulance/tow support, diversion posture, SOP actions, scenario comparison, and post-event feedback capture.
 
 ## Problem
 
@@ -11,11 +13,14 @@ Traffic teams receive event reports with limited time to judge operational impac
 ## Solution
 
 - ML road-closure probability prediction
+- Explainable prediction
 - Rule-based operational risk, handling-duration estimate, and resources
-- Manpower, barricade, diversion, and action-plan guidance
-- SHAP prediction explainability with deterministic fallback
+- Manpower, barricade, ambulance/tow support, diversion, and action-plan guidance
 - Event map and historical hotspot dashboard
-- What-if scenario comparison
+- Scenario Simulation Prototype for Plan A/B/C comparison
+- Knowledge Graph-Style Event Memory
+- Feedback Capture Loop for post-event review
+- Orchestrated Decision-Support Agents
 - Operational KPI proxies and model monitoring
 - Responsible-AI model card, dataset sheet, and evaluation summary
 
@@ -31,7 +36,7 @@ Official model version: `logistic-regression-chronological-v1.0`.
 
 The historical dashboard visualizes the cleaned 8,173-record dataset. The predictive simulator is a separate decision-support component that evaluates user-entered scenarios. Simulator records saved with **Save to Demo Dashboard** are labeled `demo_simulator` and stored in Firestore in production or `backend/reports/demo_events.jsonl` locally; they are not government records and do not alter the training dataset.
 
-The MVP does not learn or retrain from incoming events. Predictions remain fixed until an explicit offline model-training run. Traffic officers remain responsible for verifying context and making final traffic-control decisions.
+The MVP does not perform measured traffic microsimulation, automatic continuous retraining, or autonomous enforcement. These are production roadmap items. Predictions remain fixed until an explicit offline model-training run. Traffic officers remain responsible for verifying context and making final traffic-control decisions.
 
 ## Technology
 
@@ -110,6 +115,12 @@ firebase deploy --only hosting --project astraflow-gridlock-2026
 - `GET /kpis` — labeled operational KPI proxies
 - `POST /predict` — probability, rules, action plan, explanation
 - `POST /scenario/compare` — side-by-side what-if comparison
+- `GET /knowledge-graph/summary` - Knowledge Graph-Style Event Memory summary
+- `GET /knowledge-graph/event-memory` - event memory lookup by cause/corridor
+- `POST /feedback/post-event` - Feedback Capture Loop record submission
+- `GET /feedback/summary` - feedback capture summary
+- `POST /digital-twin/simulate` - Scenario Simulation Prototype Plan A/B/C comparison
+- `POST /agents/decision` - Orchestrated Decision-Support Agents wrapper
 - `GET /model-card` — responsible model documentation
 - `GET /dataset-sheet` — dataset scope and limits
 - `GET /evaluation-summary` — judge-facing metrics
@@ -134,11 +145,11 @@ AstraFlow is decision support, not automated enforcement. Operators must review 
 
 - Live traffic-speed and queue data
 - Weather and event crowd-size APIs
-- Digital-twin simulation
-- Post-event feedback loop
+- Measured traffic microsimulation
+- Offline retraining from approved feedback labels
 - Actual manpower, barricade, and diversion outcome labels
 - Temporal and city-wide validation
 
 ## Pitch-Ready MVP
 
-AstraFlow AI now includes data profiling, cleaning and leakage prevention, a road-closure ML model, prediction explainability, a rule-based operational recommendation engine, FastAPI, a connected dashboard, responsible-AI documentation, operational KPI proxies, scenario comparison, basic monitoring, and final acceptance validation.
+AstraFlow AI now includes data profiling, cleaning and leakage prevention, a road-closure ML model, prediction explainability, a rule-based operational recommendation engine, ambulance/tow support recommendation, SOP response planning, Scenario Simulation Prototype, Knowledge Graph-Style Event Memory, Feedback Capture Loop, Orchestrated Decision-Support Agents, FastAPI, a connected dashboard, responsible-AI documentation, operational KPI proxies, monitoring, and final acceptance validation.
